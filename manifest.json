@@ -1,0 +1,54 @@
+{
+  "id": "okta",
+  "name": "Okta",
+  "name_en": "Okta",
+  "version": "1.0.0",
+  "description": "Gestión de identidades y accesos en Okta: consultar un usuario, suspenderlo o activarlo, y listar sus grupos",
+  "description_en": "Identity and access management in Okta: query a user, suspend or activate it, and list its groups",
+  "icon": "icon.svg",
+  "category": "security",
+  "category_en": "security",
+  "keywords": ["okta", "identidad", "identity", "iam", "ciberseguridad", "cybersecurity", "usuarios", "users", "grupos", "groups", "sso"],
+  "library": {
+    "package": "ruvic-okta-connector",
+    "install": "pip install git+https://github.com/Dgirto/Okta.git#subdirectory=lib",
+    "import_name": "ruvic_okta_connector"
+  },
+  "auth_modes": [
+    {
+      "id": "api_token",
+      "label": "API Token",
+      "fields": [
+        {
+          "key": "base_url",
+          "label": "URL del tenant de Okta",
+          "type": "text",
+          "required": true,
+          "placeholder": "https://empresa.okta.com"
+        },
+        {
+          "key": "api_token",
+          "label": "API Token",
+          "type": "password",
+          "secret": true,
+          "required": true,
+          "help_text": "Genera el token desde un usuario de servicio dedicado en Security → API → Tokens → Create Token"
+        },
+        {
+          "key": "connect_timeout",
+          "label": "Timeout de conexión (segundos)",
+          "type": "number",
+          "required": false,
+          "default": "15"
+        }
+      ]
+    }
+  ],
+  "env_prefix": "RUVIC_OKTA_",
+  "operations": ["identity.get_user", "identity.set_user_status", "identity.list_groups"],
+  "test_connection": true,
+  "docs": {
+    "skill": "SKILL.md",
+    "permissions_note": "Crea un rol de administrador personalizado (Security → Administrators → Roles → Create new role) con únicamente los permisos 'View users and their details', 'Edit users' lifecycle (activate, deactivate, suspend, unsuspend)' y 'View groups'. No asignes el rol 'Super Administrator' ni permisos de administración de aplicaciones, políticas o configuración de la organización. Asigna el rol al usuario de servicio dedicado que genera el API Token."
+  }
+}

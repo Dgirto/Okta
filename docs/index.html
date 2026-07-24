@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="doc_title">Conector Okta — Guía de configuración | Ruvic</title>
+  <link rel="stylesheet" href="assets/ruvic.css">
+</head>
+<body class="guide">
+<div class="guide-shell">
+<main class="ruvic-container">
+
+  <nav class="ruvic-toc" aria-label="Índice">
+    <h2 data-i18n="toc_title">Contenido</h2>
+    <ol>
+      <li><a href="#que-es" data-i18n="toc.que_es">¿Qué es y para qué sirve?</a></li>
+      <li><a href="#prerrequisitos" data-i18n="toc.prerrequisitos">Prerrequisitos</a></li>
+      <li><a href="#configuracion-fabricante" data-i18n="toc.configuracion_fabricante">Configuración en el fabricante</a></li>
+      <li><a href="#permisos" data-i18n="toc.permisos">Permisos requeridos</a></li>
+      <li><a href="#configuracion-ruvic" data-i18n="toc.configuracion_ruvic">Configuración en Ruvic</a></li>
+      <li><a href="#verificacion" data-i18n="toc.verificacion">Verificación</a></li>
+      <li><a href="#solucion-problemas" data-i18n="toc.solucion_problemas">Solución de problemas</a></li>
+      <li><a href="#faq-seguridad" data-i18n="toc.faq_seguridad">Preguntas frecuentes y notas de seguridad</a></li>
+    </ol>
+  </nav>
+
+  <h1 data-i18n="guide_title">Conector Okta — Guía de configuración</h1>
+  <p class="guide-updated" data-i18n="guide_updated">Última actualización: julio 2026</p>
+
+  <!-- ============ 1. QUÉ ES ============ -->
+  <section id="que-es">
+    <h2 data-i18n="section.que_es">¿Qué es y para qué sirve?</h2>
+    <p data-i18n="section.que_es.body">El conector Okta permite que el agente de Ruvic gestione identidades y accesos en tu tenant de Okta: consultar el perfil de un usuario, suspenderlo o activarlo, y listar los grupos a los que pertenece. Una vez configurado, puedes pedirle al agente cosas como:</p>
+    <ul>
+      <li data-i18n="section.que_es.example1">"¿Cuál es el estado actual de la cuenta de jperez@empresa.com?"</li>
+      <li data-i18n="section.que_es.example2">"Suspende el acceso de mvargas@empresa.com, salió de la empresa hoy."</li>
+      <li data-i18n="section.que_es.example3">"Reactiva la cuenta de lgomez@empresa.com y muéstrame a qué grupos pertenece."</li>
+    </ul>
+    <p data-i18n="section.que_es.ops_intro">Operaciones soportadas:</p>
+    <table>
+      <thead>
+        <tr>
+          <th data-i18n="table.operacion">Operación</th>
+          <th data-i18n="table.que_hace">Qué hace</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>identity.get_user</code></td>
+          <td data-i18n="op.get_user">Consulta el perfil completo de un usuario (id, estado, datos de perfil) por su ID de Okta o su login/email</td>
+        </tr>
+        <tr>
+          <td><code>identity.set_user_status</code></td>
+          <td data-i18n="op.set_user_status">Suspende (<code>suspend</code>) o activa (<code>activate</code>) el acceso de un usuario — escribe y cambia el estado real de la cuenta</td>
+        </tr>
+        <tr>
+          <td><code>identity.list_groups</code></td>
+          <td data-i18n="op.list_groups">Lista los grupos de Okta a los que pertenece un usuario</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout callout-warning">
+      <span class="callout-title" data-i18n="callout.escritura.title">Este conector combina lectura y escritura</span>
+      <span data-i18n="callout.escritura.body">get_user y list_groups son de solo lectura. set_user_status SÍ escribe: cambia el estado real de una cuenta en el directorio de identidades y afecta su capacidad de iniciar sesión de inmediato.</span>
+    </div>
+  </section>
+
+  <!-- ============ 2. PRERREQUISITOS ============ -->
+  <section id="prerrequisitos">
+    <h2 data-i18n="section.prerrequisitos">Prerrequisitos</h2>
+    <ul>
+      <li data-i18n="prereq.1">Un tenant de Okta activo con acceso de <strong>Super Administrator</strong> (o un rol con permiso para crear roles de administrador personalizados y usuarios), solo durante la configuración inicial.</li>
+      <li data-i18n="prereq.2">La URL de tu tenant de Okta (ej. <code>https://empresa.okta.com</code>).</li>
+      <li data-i18n="prereq.3">Capacidad de crear un <strong>usuario de servicio dedicado</strong> y un <strong>rol de administrador personalizado</strong> en Okta.</li>
+      <li data-i18n="prereq.4">Acceso de red saliente desde la plataforma Ruvic hacia tu tenant de Okta (Okta es un servicio en la nube; normalmente no requiere reglas de firewall adicionales).</li>
+    </ul>
+  </section>
+
+  <!-- ============ 3. CONFIGURACIÓN EN EL FABRICANTE ============ -->
+  <section id="configuracion-fabricante">
+    <h2 data-i18n="section.configuracion_fabricante">Configuración en el fabricante</h2>
+    <p data-i18n="fabricante.intro">Vas a crear un <strong>rol de administrador personalizado</strong> con permisos mínimos y un <strong>usuario de servicio dedicado</strong> para Ruvic. No uses tu propia cuenta de administrador ni asignes el rol Super Administrator: un usuario dedicado con permisos acotados permite auditar la actividad del agente y limitar el impacto si el token se compromete.</p>
+
+    <ol class="ruvic-steps">
+      <li>
+        <strong data-i18n="step.1.label">Crea el rol de administrador personalizado.</strong>
+        <p data-i18n="step.1.body">Inicia sesión en Okta como Super Administrator y ve a <strong>Security → Administrators → Roles → Create new role</strong>. Asígnale un nombre descriptivo (ej. "Ruvic Connector Role") y marca únicamente estos permisos:</p>
+        <ul>
+          <li data-i18n="step.1.perm1">View users and their details</li>
+          <li data-i18n="step.1.perm2">Edit users' lifecycle (activate, deactivate, suspend, unsuspend)</li>
+          <li data-i18n="step.1.perm3">View groups</li>
+        </ul>
+        <p data-i18n="step.1.warning">No marques ningún otro permiso — en particular, no asignes administración de aplicaciones, políticas de seguridad ni configuración de la organización.</p>
+        <div class="screenshot-placeholder" data-i18n="img.rol.placeholder">[ Captura: pantalla de creación de rol personalizado en Security → Administrators → Roles — reemplazar por assets/img/okta-rol.png ]</div>
+      </li>
+      <li>
+        <strong data-i18n="step.2.label">Crea el usuario de servicio dedicado.</strong>
+        <p data-i18n="step.2.body">Ve a <strong>Directory → People → Add person</strong> y crea un usuario exclusivo para Ruvic (ej. <code>ruvic-connector@empresa.com</code>). No reutilices la cuenta de una persona real: este usuario debe existir únicamente para que la plataforma lo use.</p>
+      </li>
+      <li>
+        <strong data-i18n="step.3.label">Asigna el rol personalizado al usuario de servicio.</strong>
+        <p data-i18n="step.3.body">En <strong>Security → Administrators</strong>, pulsa <strong>Add Administrator</strong>, busca el usuario de servicio y asígnale el rol personalizado que creaste en el paso 1. No le asignes ningún otro rol adicional.</p>
+        <div class="screenshot-placeholder" data-i18n="img.asignacion.placeholder">[ Captura: asignación del rol personalizado al usuario de servicio en Security → Administrators — reemplazar por assets/img/okta-asignacion.png ]</div>
+      </li>
+      <li>
+        <strong data-i18n="step.4.label">Genera el API Token como ese usuario de servicio.</strong>
+        <p data-i18n="step.4.body">Cierra tu sesión de administrador e inicia sesión en Okta <strong>como el usuario de servicio</strong> (el token queda asociado a la identidad y a los permisos de quien lo genera). Ve a <strong>Security → API → Tokens → Create Token</strong>, dale un nombre descriptivo (ej. "Ruvic Connector") y copia el token inmediatamente: Okta solo lo muestra una vez.</p>
+        <div class="callout callout-info">
+          <span class="callout-title" data-i18n="callout.token.title">Importante</span>
+          <span data-i18n="callout.token.body">El API Token hereda los permisos del usuario que lo generó. Si lo generas con tu propia cuenta de Super Administrator en lugar del usuario de servicio, el token tendrá acceso mucho más amplio del necesario.</span>
+        </div>
+        <div class="screenshot-placeholder" data-i18n="img.token.placeholder">[ Captura: pantalla de creación de token en Security → API → Tokens — reemplazar por assets/img/okta-token.png ]</div>
+      </li>
+      <li>
+        <strong data-i18n="step.5.label">Guarda los datos para la siguiente sección.</strong>
+        <p data-i18n="step.5.body">Anota la URL de tu tenant (ej. <code>https://empresa.okta.com</code>) y el API Token generado. Los usarás en el formulario de configuración de Ruvic.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ 4. PERMISOS ============ -->
+  <section id="permisos">
+    <h2 data-i18n="section.permisos">Permisos requeridos</h2>
+    <p data-i18n="permisos.intro">Principio de mínimo privilegio: el rol personalizado del usuario de servicio solo necesita estos tres permisos. No asignes el rol Super Administrator ni permisos de administración de aplicaciones, políticas o configuración de la organización.</p>
+    <table>
+      <thead>
+        <tr>
+          <th data-i18n="table.permiso">Permiso</th>
+          <th data-i18n="table.para_que">Para qué lo usa el conector</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-i18n="perm.view_users">View users and their details</td>
+          <td data-i18n="perm.view_users.desc">Consultar el perfil de un usuario (<code>get_user</code>) y confirmar su identidad antes de cambiar su estado</td>
+        </tr>
+        <tr>
+          <td data-i18n="perm.edit_lifecycle">Edit users' lifecycle (activate, deactivate, suspend, unsuspend)</td>
+          <td data-i18n="perm.edit_lifecycle.desc">Suspender o activar una cuenta (<code>set_user_status</code>). El conector solo expone las acciones "suspend" y "activate"</td>
+        </tr>
+        <tr>
+          <td data-i18n="perm.view_groups">View groups</td>
+          <td data-i18n="perm.view_groups.desc">Listar los grupos a los que pertenece un usuario (<code>list_groups</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="callout callout-warning">
+      <span class="callout-title" data-i18n="callout.super_admin.title">No uses Super Administrator</span>
+      <span data-i18n="callout.super_admin.body">El rol Super Administrator otorga control total sobre el tenant: aplicaciones, políticas de seguridad, facturación y otros administradores. El conector nunca necesita ese nivel de acceso — usar un rol personalizado acotado limita el daño posible si el API Token se filtra.</span>
+    </div>
+  </section>
+
+  <!-- ============ 5. CONFIGURACIÓN EN RUVIC ============ -->
+  <section id="configuracion-ruvic">
+    <h2 data-i18n="section.configuracion_ruvic">Configuración en Ruvic</h2>
+    <p data-i18n="ruvic.intro">Entra a <strong>Settings → Conectores</strong>, busca la tarjeta <strong>Okta</strong> y pulsa <strong>Configurar</strong>. Selecciona el modo de autenticación <strong>API Token</strong> y diligencia el formulario con los valores que obtuviste en la sección anterior:</p>
+    <table>
+      <thead>
+        <tr>
+          <th data-i18n="table.campo">Campo del formulario</th>
+          <th data-i18n="table.valor">Valor</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-i18n="field.base_url">URL del tenant de Okta</td>
+          <td data-i18n="field.base_url.desc">La URL completa de tu tenant, ej. <code>https://empresa.okta.com</code></td>
+        </tr>
+        <tr>
+          <td data-i18n="field.api_token">API Token</td>
+          <td data-i18n="field.api_token.desc">El token generado en el paso 4 de la sección anterior. Se guarda cifrado como secreto: la interfaz no volverá a mostrarlo</td>
+        </tr>
+        <tr>
+          <td data-i18n="field.connect_timeout">Timeout de conexión (segundos)</td>
+          <td data-i18n="field.connect_timeout.desc">Opcional; <code>15</code> segundos por defecto</td>
+        </tr>
+      </tbody>
+    </table>
+    <p data-i18n="ruvic.save">Guarda y pulsa <span class="ruvic-button" data-i18n="ruvic.button">Probar conexión</span> — la plataforma se conectará a tu tenant de Okta y confirmará que el token y la URL funcionan.</p>
+    <div class="screenshot-placeholder" data-i18n="img.formulario.placeholder">[ Captura: formulario del conector Okta en Settings → Conectores — reemplazar por assets/img/okta-form.png ]</div>
+  </section>
+
+  <!-- ============ 6. VERIFICACIÓN ============ -->
+  <section id="verificacion">
+    <h2 data-i18n="section.verificacion">Verificación</h2>
+    <ol class="ruvic-steps">
+      <li>
+        <strong data-i18n="verif.1.label">Test de conexión exitoso.</strong>
+        <p data-i18n="verif.1.body">El botón <em>Probar conexión</em> debe responder con éxito y la tarjeta del conector debe cambiar a estado <strong>Configurado</strong>.</p>
+      </li>
+      <li>
+        <strong data-i18n="verif.2.label">Prueba mínima con el agente.</strong>
+        <p data-i18n="verif.2.body">Abre una conversación nueva con el agente y pídele:</p>
+        <blockquote data-i18n="verif.2.prompt">"Consulta el estado de la cuenta de &lt;email de un usuario real de tu tenant&gt; en Okta."</blockquote>
+        <p data-i18n="verif.2.result">El agente debe responder con el perfil y el estado real de esa cuenta (ACTIVE, SUSPENDED, etc.). Si lo hace, el conector quedó operativo de punta a punta. Evita pedirle que suspenda o active una cuenta real durante esta prueba; usa <code>get_user</code> o <code>list_groups</code>, que son de solo lectura.</p>
+      </li>
+    </ol>
+  </section>
+
+  <!-- ============ 7. SOLUCIÓN DE PROBLEMAS ============ -->
+  <section id="solucion-problemas">
+    <h2 data-i18n="section.solucion_problemas">Solución de problemas</h2>
+    <table>
+      <thead>
+        <tr>
+          <th data-i18n="table.sintoma">Mensaje / síntoma</th>
+          <th data-i18n="table.causa">Causa probable y solución</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td data-i18n="trouble.1.symptom">"API Token inválido o sin permiso suficiente" (401)</td>
+          <td data-i18n="trouble.1.fix">El token es incorrecto, fue revocado, o el usuario de servicio no tiene el rol personalizado asignado. Genera un token nuevo desde Security → API → Tokens (con sesión iniciada como el usuario de servicio) y actualízalo en el formulario.</td>
+        </tr>
+        <tr>
+          <td data-i18n="trouble.2.symptom">"Usuario no encontrado" (404)</td>
+          <td data-i18n="trouble.2.fix">El ID o login/email indicado no existe en el tenant. Verifica el dato exacto en Directory → People antes de reintentar.</td>
+        </tr>
+        <tr>
+          <td data-i18n="trouble.3.symptom">"action ... inválida. Valores permitidos: ['activate', 'suspend']"</td>
+          <td data-i18n="trouble.3.fix">Se intentó una acción distinta a suspend/activate (ej. "deactivate"). El conector solo admite esas dos por diseño; pide explícitamente suspender o activar la cuenta.</td>
+        </tr>
+        <tr>
+          <td data-i18n="trouble.4.symptom">Okta responde 403/409 al suspender o activar</td>
+          <td data-i18n="trouble.4.fix">El usuario ya está en ese estado (ej. intentar suspender a alguien ya SUSPENDED) o la transición no es válida desde su estado actual. Consulta primero con <code>get_user</code> el estado real antes de repetir la acción.</td>
+        </tr>
+        <tr>
+          <td data-i18n="trouble.5.symptom">El conector aparece "Sin configurar" tras guardar</td>
+          <td data-i18n="trouble.5.fix">Algún campo obligatorio quedó vacío. Ábrelo de nuevo y completa la URL del tenant y el API Token.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <!-- ============ 8. FAQ Y SEGURIDAD ============ -->
+  <section id="faq-seguridad">
+    <h2 data-i18n="section.faq_seguridad">Preguntas frecuentes y notas de seguridad</h2>
+
+    <h3 data-i18n="faq.1.q">¿Suspender o activar una cuenta afecta el acceso real del usuario de inmediato?</h3>
+    <div class="callout callout-warning">
+      <span class="callout-title" data-i18n="faq.1.title">Sí, de inmediato</span>
+      <span data-i18n="faq.1.a">set_user_status modifica el estado real de la cuenta en el directorio de identidades de Okta en el momento en que se ejecuta. Suspender a alguien le impide iniciar sesión de inmediato; activarlo restaura su acceso de inmediato. No es una simulación ni requiere aprobación adicional en Okta. Confirma siempre con el usuario a qué persona se refiere antes de ejecutar esta acción si el contexto no es inequívoco.</span>
+    </div>
+
+    <h3 data-i18n="faq.2.q">¿Por qué el conector solo permite "suspend" y "activate", y no "deactivate"?</h3>
+    <p data-i18n="faq.2.a">"Deactivate" en Okta es un borrado lógico permanente: el usuario pierde acceso a todas las aplicaciones asignadas y su restauración no siempre es trivial. El conector deliberadamente no expone esa acción, para evitar que una instrucción ambigua ("bloquéalo", "quítale el acceso") termine ejecutando un cambio difícil de revertir. "Suspend" es la acción reversible recomendada para estos casos.</p>
+
+    <h3 data-i18n="faq.3.q">¿Dónde queda guardado el API Token?</h3>
+    <p data-i18n="faq.3.a">Como secreto en el almacén de credenciales de la plataforma, asociado a tu usuario. La interfaz nunca vuelve a mostrarlo; solo indica "definido". Para cambiarlo, escribe uno nuevo en el formulario; para conservarlo al editar otros campos, deja el campo vacío.</p>
+
+    <h3 data-i18n="faq.4.q">Rotación del API Token</h3>
+    <p data-i18n="faq.4.a">Recomendado cada 90 días o según tu política: genera un token nuevo en Okta (Security → API → Tokens → Create Token, con sesión iniciada como el usuario de servicio), actualízalo en el formulario del conector, pulsa <em>Probar conexión</em> y luego revoca el token anterior desde Okta.</p>
+
+    <h3 data-i18n="faq.5.q">¿Qué hago si el API Token se compromete?</h3>
+    <ol>
+      <li data-i18n="faq.5.a1">Revoca el token de inmediato en Okta: Security → API → Tokens, selecciona el token y pulsa Revoke.</li>
+      <li data-i18n="faq.5.a2">Genera un token nuevo con el usuario de servicio y actualízalo en el formulario del conector.</li>
+      <li data-i18n="faq.5.a3">Revisa el System Log de Okta (Reports → System Log) filtrando por el usuario de servicio para detectar actividad no reconocida.</li>
+    </ol>
+
+    <h3 data-i18n="faq.6.q">¿Por qué usar un rol personalizado en vez de Super Administrator?</h3>
+    <p data-i18n="faq.6.a">Principio de mínimo privilegio: el conector solo necesita ver usuarios, cambiar su ciclo de vida (suspender/activar) y ver grupos. Un rol personalizado acotado a esos tres permisos limita el impacto si el token se filtra — quien lo obtenga no podrá tocar aplicaciones, políticas de seguridad, facturación ni otros administradores del tenant.</p>
+  </section>
+
+</main>
+</div>
+
+<script>
+  const I18N = {
+    es: {
+      doc_title: "Conector Okta — Guía de configuración | Ruvic",
+      toc_title: "Contenido",
+      "toc.que_es": "¿Qué es y para qué sirve?",
+      "toc.prerrequisitos": "Prerrequisitos",
+      "toc.configuracion_fabricante": "Configuración en el fabricante",
+      "toc.permisos": "Permisos requeridos",
+      "toc.configuracion_ruvic": "Configuración en Ruvic",
+      "toc.verificacion": "Verificación",
+      "toc.solucion_problemas": "Solución de problemas",
+      "toc.faq_seguridad": "Preguntas frecuentes y notas de seguridad",
+      guide_title: "Conector Okta — Guía de configuración",
+      guide_updated: "Última actualización: julio 2026",
+      "section.que_es": "¿Qué es y para qué sirve?",
+      "section.que_es.body": "El conector Okta permite que el agente de Ruvic gestione identidades y accesos en tu tenant de Okta: consultar el perfil de un usuario, suspenderlo o activarlo, y listar los grupos a los que pertenece. Una vez configurado, puedes pedirle al agente cosas como:",
+      "section.que_es.example1": "“¿Cuál es el estado actual de la cuenta de jperez@empresa.com?”",
+      "section.que_es.example2": "“Suspende el acceso de mvargas@empresa.com, salió de la empresa hoy.”",
+      "section.que_es.example3": "“Reactiva la cuenta de lgomez@empresa.com y muéstrame a qué grupos pertenece.”",
+      "section.que_es.ops_intro": "Operaciones soportadas:",
+      "table.operacion": "Operación",
+      "table.que_hace": "Qué hace",
+      "op.get_user": "Consulta el perfil completo de un usuario (id, estado, datos de perfil) por su ID de Okta o su login/email",
+      "op.set_user_status": "Suspende (<code>suspend</code>) o activa (<code>activate</code>) el acceso de un usuario — escribe y cambia el estado real de la cuenta",
+      "op.list_groups": "Lista los grupos de Okta a los que pertenece un usuario",
+      "callout.escritura.title": "Este conector combina lectura y escritura",
+      "callout.escritura.body": "get_user y list_groups son de solo lectura. set_user_status SÍ escribe: cambia el estado real de una cuenta en el directorio de identidades y afecta su capacidad de iniciar sesión de inmediato.",
+      "section.prerrequisitos": "Prerrequisitos",
+      "prereq.1": "Un tenant de Okta activo con acceso de <strong>Super Administrator</strong> (o un rol con permiso para crear roles de administrador personalizados y usuarios), solo durante la configuración inicial.",
+      "prereq.2": "La URL de tu tenant de Okta (ej. <code>https://empresa.okta.com</code>).",
+      "prereq.3": "Capacidad de crear un <strong>usuario de servicio dedicado</strong> y un <strong>rol de administrador personalizado</strong> en Okta.",
+      "prereq.4": "Acceso de red saliente desde la plataforma Ruvic hacia tu tenant de Okta (Okta es un servicio en la nube; normalmente no requiere reglas de firewall adicionales).",
+      "section.configuracion_fabricante": "Configuración en el fabricante",
+      "fabricante.intro": "Vas a crear un <strong>rol de administrador personalizado</strong> con permisos mínimos y un <strong>usuario de servicio dedicado</strong> para Ruvic. No uses tu propia cuenta de administrador ni asignes el rol Super Administrator: un usuario dedicado con permisos acotados permite auditar la actividad del agente y limitar el impacto si el token se compromete.",
+      "step.1.label": "Crea el rol de administrador personalizado.",
+      "step.1.body": "Inicia sesión en Okta como Super Administrator y ve a <strong>Security → Administrators → Roles → Create new role</strong>. Asígnale un nombre descriptivo (ej. \"Ruvic Connector Role\") y marca únicamente estos permisos:",
+      "step.1.perm1": "View users and their details",
+      "step.1.perm2": "Edit users' lifecycle (activate, deactivate, suspend, unsuspend)",
+      "step.1.perm3": "View groups",
+      "step.1.warning": "No marques ningún otro permiso — en particular, no asignes administración de aplicaciones, políticas de seguridad ni configuración de la organización.",
+      "img.rol.placeholder": "[ Captura: pantalla de creación de rol personalizado en Security → Administrators → Roles — reemplazar por assets/img/okta-rol.png ]",
+      "step.2.label": "Crea el usuario de servicio dedicado.",
+      "step.2.body": "Ve a <strong>Directory → People → Add person</strong> y crea un usuario exclusivo para Ruvic (ej. <code>ruvic-connector@empresa.com</code>). No reutilices la cuenta de una persona real: este usuario debe existir únicamente para que la plataforma lo use.",
+      "step.3.label": "Asigna el rol personalizado al usuario de servicio.",
+      "step.3.body": "En <strong>Security → Administrators</strong>, pulsa <strong>Add Administrator</strong>, busca el usuario de servicio y asígnale el rol personalizado que creaste en el paso 1. No le asignes ningún otro rol adicional.",
+      "img.asignacion.placeholder": "[ Captura: asignación del rol personalizado al usuario de servicio en Security → Administrators — reemplazar por assets/img/okta-asignacion.png ]",
+      "step.4.label": "Genera el API Token como ese usuario de servicio.",
+      "step.4.body": "Cierra tu sesión de administrador e inicia sesión en Okta <strong>como el usuario de servicio</strong> (el token queda asociado a la identidad y a los permisos de quien lo genera). Ve a <strong>Security → API → Tokens → Create Token</strong>, dale un nombre descriptivo (ej. \"Ruvic Connector\") y copia el token inmediatamente: Okta solo lo muestra una vez.",
+      "callout.token.title": "Importante",
+      "callout.token.body": "El API Token hereda los permisos del usuario que lo generó. Si lo generas con tu propia cuenta de Super Administrator en lugar del usuario de servicio, el token tendrá acceso mucho más amplio del necesario.",
+      "img.token.placeholder": "[ Captura: pantalla de creación de token en Security → API → Tokens — reemplazar por assets/img/okta-token.png ]",
+      "step.5.label": "Guarda los datos para la siguiente sección.",
+      "step.5.body": "Anota la URL de tu tenant (ej. <code>https://empresa.okta.com</code>) y el API Token generado. Los usarás en el formulario de configuración de Ruvic.",
+      "section.permisos": "Permisos requeridos",
+      "permisos.intro": "Principio de mínimo privilegio: el rol personalizado del usuario de servicio solo necesita estos tres permisos. No asignes el rol Super Administrator ni permisos de administración de aplicaciones, políticas o configuración de la organización.",
+      "table.permiso": "Permiso",
+      "table.para_que": "Para qué lo usa el conector",
+      "perm.view_users": "View users and their details",
+      "perm.view_users.desc": "Consultar el perfil de un usuario (<code>get_user</code>) y confirmar su identidad antes de cambiar su estado",
+      "perm.edit_lifecycle": "Edit users' lifecycle (activate, deactivate, suspend, unsuspend)",
+      "perm.edit_lifecycle.desc": "Suspender o activar una cuenta (<code>set_user_status</code>). El conector solo expone las acciones \"suspend\" y \"activate\"",
+      "perm.view_groups": "View groups",
+      "perm.view_groups.desc": "Listar los grupos a los que pertenece un usuario (<code>list_groups</code>)",
+      "callout.super_admin.title": "No uses Super Administrator",
+      "callout.super_admin.body": "El rol Super Administrator otorga control total sobre el tenant: aplicaciones, políticas de seguridad, facturación y otros administradores. El conector nunca necesita ese nivel de acceso — usar un rol personalizado acotado limita el daño posible si el API Token se filtra.",
+      "section.configuracion_ruvic": "Configuración en Ruvic",
+      "ruvic.intro": "Entra a <strong>Settings → Conectores</strong>, busca la tarjeta <strong>Okta</strong> y pulsa <strong>Configurar</strong>. Selecciona el modo de autenticación <strong>API Token</strong> y diligencia el formulario con los valores que obtuviste en la sección anterior:",
+      "table.campo": "Campo del formulario",
+      "table.valor": "Valor",
+      "field.base_url": "URL del tenant de Okta",
+      "field.base_url.desc": "La URL completa de tu tenant, ej. <code>https://empresa.okta.com</code>",
+      "field.api_token": "API Token",
+      "field.api_token.desc": "El token generado en el paso 4 de la sección anterior. Se guarda cifrado como secreto: la interfaz no volverá a mostrarlo",
+      "field.connect_timeout": "Timeout de conexión (segundos)",
+      "field.connect_timeout.desc": "Opcional; <code>15</code> segundos por defecto",
+      "ruvic.save": "Guarda y pulsa <span class=\"ruvic-button\">Probar conexión</span> — la plataforma se conectará a tu tenant de Okta y confirmará que el token y la URL funcionan.",
+      "ruvic.button": "Probar conexión",
+      "img.formulario.placeholder": "[ Captura: formulario del conector Okta en Settings → Conectores — reemplazar por assets/img/okta-form.png ]",
+      "section.verificacion": "Verificación",
+      "verif.1.label": "Test de conexión exitoso.",
+      "verif.1.body": "El botón <em>Probar conexión</em> debe responder con éxito y la tarjeta del conector debe cambiar a estado <strong>Configurado</strong>.",
+      "verif.2.label": "Prueba mínima con el agente.",
+      "verif.2.body": "Abre una conversación nueva con el agente y pídele:",
+      "verif.2.prompt": "“Consulta el estado de la cuenta de &lt;email de un usuario real de tu tenant&gt; en Okta.”",
+      "verif.2.result": "El agente debe responder con el perfil y el estado real de esa cuenta (ACTIVE, SUSPENDED, etc.). Si lo hace, el conector quedó operativo de punta a punta. Evita pedirle que suspenda o active una cuenta real durante esta prueba; usa <code>get_user</code> o <code>list_groups</code>, que son de solo lectura.",
+      "section.solucion_problemas": "Solución de problemas",
+      "table.sintoma": "Mensaje / síntoma",
+      "table.causa": "Causa probable y solución",
+      "trouble.1.symptom": "“API Token inválido o sin permiso suficiente” (401)",
+      "trouble.1.fix": "El token es incorrecto, fue revocado, o el usuario de servicio no tiene el rol personalizado asignado. Genera un token nuevo desde Security → API → Tokens (con sesión iniciada como el usuario de servicio) y actualízalo en el formulario.",
+      "trouble.2.symptom": "“Usuario no encontrado” (404)",
+      "trouble.2.fix": "El ID o login/email indicado no existe en el tenant. Verifica el dato exacto en Directory → People antes de reintentar.",
+      "trouble.3.symptom": "“action ... inválida. Valores permitidos: ['activate', 'suspend']”",
+      "trouble.3.fix": "Se intentó una acción distinta a suspend/activate (ej. \"deactivate\"). El conector solo admite esas dos por diseño; pide explícitamente suspender o activar la cuenta.",
+      "trouble.4.symptom": "Okta responde 403/409 al suspender o activar",
+      "trouble.4.fix": "El usuario ya está en ese estado (ej. intentar suspender a alguien ya SUSPENDED) o la transición no es válida desde su estado actual. Consulta primero con <code>get_user</code> el estado real antes de repetir la acción.",
+      "trouble.5.symptom": "El conector aparece “Sin configurar” tras guardar",
+      "trouble.5.fix": "Algún campo obligatorio quedó vacío. Ábrelo de nuevo y completa la URL del tenant y el API Token.",
+      "section.faq_seguridad": "Preguntas frecuentes y notas de seguridad",
+      "faq.1.q": "¿Suspender o activar una cuenta afecta el acceso real del usuario de inmediato?",
+      "faq.1.title": "Sí, de inmediato",
+      "faq.1.a": "set_user_status modifica el estado real de la cuenta en el directorio de identidades de Okta en el momento en que se ejecuta. Suspender a alguien le impide iniciar sesión de inmediato; activarlo restaura su acceso de inmediato. No es una simulación ni requiere aprobación adicional en Okta. Confirma siempre con el usuario a qué persona se refiere antes de ejecutar esta acción si el contexto no es inequívoco.",
+      "faq.2.q": "¿Por qué el conector solo permite \"suspend\" y \"activate\", y no \"deactivate\"?",
+      "faq.2.a": "\"Deactivate\" en Okta es un borrado lógico permanente: el usuario pierde acceso a todas las aplicaciones asignadas y su restauración no siempre es trivial. El conector deliberadamente no expone esa acción, para evitar que una instrucción ambigua (\"bloquéalo\", \"quítale el acceso\") termine ejecutando un cambio difícil de revertir. \"Suspend\" es la acción reversible recomendada para estos casos.",
+      "faq.3.q": "¿Dónde queda guardado el API Token?",
+      "faq.3.a": "Como secreto en el almacén de credenciales de la plataforma, asociado a tu usuario. La interfaz nunca vuelve a mostrarlo; solo indica \"definido\". Para cambiarlo, escribe uno nuevo en el formulario; para conservarlo al editar otros campos, deja el campo vacío.",
+      "faq.4.q": "Rotación del API Token",
+      "faq.4.a": "Recomendado cada 90 días o según tu política: genera un token nuevo en Okta (Security → API → Tokens → Create Token, con sesión iniciada como el usuario de servicio), actualízalo en el formulario del conector, pulsa <em>Probar conexión</em> y luego revoca el token anterior desde Okta.",
+      "faq.5.q": "¿Qué hago si el API Token se compromete?",
+      "faq.5.a1": "Revoca el token de inmediato en Okta: Security → API → Tokens, selecciona el token y pulsa Revoke.",
+      "faq.5.a2": "Genera un token nuevo con el usuario de servicio y actualízalo en el formulario del conector.",
+      "faq.5.a3": "Revisa el System Log de Okta (Reports → System Log) filtrando por el usuario de servicio para detectar actividad no reconocida.",
+      "faq.6.q": "¿Por qué usar un rol personalizado en vez de Super Administrator?",
+      "faq.6.a": "Principio de mínimo privilegio: el conector solo necesita ver usuarios, cambiar su ciclo de vida (suspender/activar) y ver grupos. Un rol personalizado acotado a esos tres permisos limita el impacto si el token se filtra — quien lo obtenga no podrá tocar aplicaciones, políticas de seguridad, facturación ni otros administradores del tenant.",
+    },
+    en: {
+      doc_title: "Okta Connector — Setup Guide | Ruvic",
+      toc_title: "Contents",
+      "toc.que_es": "What it is and what it's for",
+      "toc.prerrequisitos": "Prerequisites",
+      "toc.configuracion_fabricante": "Vendor / provider setup",
+      "toc.permisos": "Required permissions",
+      "toc.configuracion_ruvic": "Configuration in Ruvic",
+      "toc.verificacion": "Verification",
+      "toc.solucion_problemas": "Troubleshooting",
+      "toc.faq_seguridad": "FAQ and security notes",
+      guide_title: "Okta Connector — Setup Guide",
+      guide_updated: "Last updated: July 2026",
+      "section.que_es": "What it is and what it's for",
+      "section.que_es.body": "The Okta connector lets the Ruvic agent manage identities and access in your Okta tenant: look up a user's profile, suspend or activate it, and list the groups it belongs to. Once configured, you can ask the agent things like:",
+      "section.que_es.example1": "“What is the current status of jperez@company.com's account?”",
+      "section.que_es.example2": "“Suspend mvargas@company.com's access, they left the company today.”",
+      "section.que_es.example3": "“Reactivate lgomez@company.com's account and show me which groups they belong to.”",
+      "section.que_es.ops_intro": "Supported operations:",
+      "table.operacion": "Operation",
+      "table.que_hace": "What it does",
+      "op.get_user": "Retrieves a user's full profile (id, status, profile data) by their Okta ID or login/email",
+      "op.set_user_status": "Suspends (<code>suspend</code>) or activates (<code>activate</code>) a user's access — writes and changes the account's real status",
+      "op.list_groups": "Lists the Okta groups a user belongs to",
+      "callout.escritura.title": "This connector combines reading and writing",
+      "callout.escritura.body": "get_user and list_groups are read-only. set_user_status DOES write: it changes the real status of an account in the identity directory and affects its ability to log in immediately.",
+      "section.prerrequisitos": "Prerequisites",
+      "prereq.1": "An active Okta tenant with <strong>Super Administrator</strong> access (or a role that can create custom admin roles and users), only during initial setup.",
+      "prereq.2": "Your Okta tenant URL (e.g. <code>https://company.okta.com</code>).",
+      "prereq.3": "Ability to create a <strong>dedicated service user</strong> and a <strong>custom administrator role</strong> in Okta.",
+      "prereq.4": "Outbound network access from the Ruvic platform to your Okta tenant (Okta is a cloud service; this typically requires no extra firewall rules).",
+      "section.configuracion_fabricante": "Vendor / provider setup",
+      "fabricante.intro": "You will create a <strong>custom administrator role</strong> with minimal permissions and a <strong>dedicated service user</strong> for Ruvic. Do not use your own admin account or assign the Super Administrator role: a dedicated user with scoped permissions lets you audit the agent's activity and limit the blast radius if the token is compromised.",
+      "step.1.label": "Create the custom administrator role.",
+      "step.1.body": "Sign in to Okta as Super Administrator and go to <strong>Security → Administrators → Roles → Create new role</strong>. Give it a descriptive name (e.g. \"Ruvic Connector Role\") and check only these permissions:",
+      "step.1.perm1": "View users and their details",
+      "step.1.perm2": "Edit users' lifecycle (activate, deactivate, suspend, unsuspend)",
+      "step.1.perm3": "View groups",
+      "step.1.warning": "Do not check any other permission — in particular, do not grant application administration, security policy, or organization configuration permissions.",
+      "img.rol.placeholder": "[ Screenshot: custom role creation screen in Security → Administrators → Roles — replace with assets/img/okta-rol.png ]",
+      "step.2.label": "Create the dedicated service user.",
+      "step.2.body": "Go to <strong>Directory → People → Add person</strong> and create a user exclusively for Ruvic (e.g. <code>ruvic-connector@company.com</code>). Do not reuse a real person's account: this user should exist only for the platform to use.",
+      "step.3.label": "Assign the custom role to the service user.",
+      "step.3.body": "In <strong>Security → Administrators</strong>, click <strong>Add Administrator</strong>, find the service user, and assign the custom role you created in step 1. Do not assign it any other additional role.",
+      "img.asignacion.placeholder": "[ Screenshot: assigning the custom role to the service user in Security → Administrators — replace with assets/img/okta-asignacion.png ]",
+      "step.4.label": "Generate the API Token as that service user.",
+      "step.4.body": "Sign out of your admin session and sign in to Okta <strong>as the service user</strong> (the token is tied to the identity and permissions of whoever generates it). Go to <strong>Security → API → Tokens → Create Token</strong>, give it a descriptive name (e.g. \"Ruvic Connector\") and copy the token immediately: Okta only shows it once.",
+      "callout.token.title": "Important",
+      "callout.token.body": "The API Token inherits the permissions of the user who generated it. If you generate it with your own Super Administrator account instead of the service user, the token will have far more access than needed.",
+      "img.token.placeholder": "[ Screenshot: token creation screen in Security → API → Tokens — replace with assets/img/okta-token.png ]",
+      "step.5.label": "Save the details for the next section.",
+      "step.5.body": "Write down your tenant URL (e.g. <code>https://company.okta.com</code>) and the generated API Token. You will use them in the Ruvic configuration form.",
+      "section.permisos": "Required permissions",
+      "permisos.intro": "Least-privilege principle: the service user's custom role only needs these three permissions. Do not assign the Super Administrator role or application, policy, or organization configuration permissions.",
+      "table.permiso": "Permission",
+      "table.para_que": "Why the connector needs it",
+      "perm.view_users": "View users and their details",
+      "perm.view_users.desc": "Look up a user's profile (<code>get_user</code>) and confirm their identity before changing their status",
+      "perm.edit_lifecycle": "Edit users' lifecycle (activate, deactivate, suspend, unsuspend)",
+      "perm.edit_lifecycle.desc": "Suspend or activate an account (<code>set_user_status</code>). The connector only exposes the \"suspend\" and \"activate\" actions",
+      "perm.view_groups": "View groups",
+      "perm.view_groups.desc": "List the groups a user belongs to (<code>list_groups</code>)",
+      "callout.super_admin.title": "Do not use Super Administrator",
+      "callout.super_admin.body": "The Super Administrator role grants full control over the tenant: applications, security policies, billing, and other administrators. The connector never needs that level of access — using a scoped custom role limits the damage possible if the API Token leaks.",
+      "section.configuracion_ruvic": "Configuration in Ruvic",
+      "ruvic.intro": "Go to <strong>Settings → Connectors</strong>, find the <strong>Okta</strong> card, and click <strong>Configure</strong>. Select the <strong>API Token</strong> authentication mode and fill in the form with the values from the previous section:",
+      "table.campo": "Form field",
+      "table.valor": "Value",
+      "field.base_url": "Okta tenant URL",
+      "field.base_url.desc": "Your tenant's full URL, e.g. <code>https://company.okta.com</code>",
+      "field.api_token": "API Token",
+      "field.api_token.desc": "The token generated in step 4 of the previous section. Stored encrypted as a secret: the UI will never display it again",
+      "field.connect_timeout": "Connection timeout (seconds)",
+      "field.connect_timeout.desc": "Optional; defaults to <code>15</code> seconds",
+      "ruvic.save": "Save and click <span class=\"ruvic-button\">Test connection</span> — the platform will connect to your Okta tenant and confirm the token and URL work.",
+      "ruvic.button": "Test connection",
+      "img.formulario.placeholder": "[ Screenshot: Okta connector form in Settings → Connectors — replace with assets/img/okta-form.png ]",
+      "section.verificacion": "Verification",
+      "verif.1.label": "Successful connection test.",
+      "verif.1.body": "The <em>Test connection</em> button should return success and the connector card should switch to <strong>Configured</strong> status.",
+      "verif.2.label": "Minimal test with the agent.",
+      "verif.2.body": "Open a new conversation with the agent and ask it:",
+      "verif.2.prompt": "“Look up the status of &lt;email of a real user in your tenant&gt; in Okta.”",
+      "verif.2.result": "The agent should reply with the profile and real status of that account (ACTIVE, SUSPENDED, etc.). If it does, the connector is fully operational. Avoid asking it to suspend or activate a real account during this test; use <code>get_user</code> or <code>list_groups</code>, which are read-only.",
+      "section.solucion_problemas": "Troubleshooting",
+      "table.sintoma": "Message / symptom",
+      "table.causa": "Likely cause and fix",
+      "trouble.1.symptom": "“API Token inválido o sin permiso suficiente” (401)",
+      "trouble.1.fix": "The token is incorrect, was revoked, or the service user does not have the custom role assigned. Generate a new token from Security → API → Tokens (signed in as the service user) and update it in the form.",
+      "trouble.2.symptom": "“Usuario no encontrado” (404)",
+      "trouble.2.fix": "The given ID or login/email does not exist in the tenant. Verify the exact value in Directory → People before retrying.",
+      "trouble.3.symptom": "“action ... inválida. Valores permitidos: ['activate', 'suspend']”",
+      "trouble.3.fix": "An action other than suspend/activate was attempted (e.g. \"deactivate\"). The connector only supports those two by design; explicitly ask to suspend or activate the account.",
+      "trouble.4.symptom": "Okta returns 403/409 when suspending or activating",
+      "trouble.4.fix": "The user is already in that status (e.g. trying to suspend someone already SUSPENDED) or the transition is not valid from their current status. Check the real status first with <code>get_user</code> before retrying the action.",
+      "trouble.5.symptom": "The connector shows “Not configured” after saving",
+      "trouble.5.fix": "A required field was left empty. Open it again and fill in the tenant URL and the API Token.",
+      "section.faq_seguridad": "FAQ and security notes",
+      "faq.1.q": "Does suspending or activating an account affect the user's real access immediately?",
+      "faq.1.title": "Yes, immediately",
+      "faq.1.a": "set_user_status changes the account's real status in Okta's identity directory the moment it runs. Suspending someone blocks their login immediately; activating them restores access immediately. This is not a simulation and requires no extra approval in Okta. Always confirm with the user which person is meant before running this action if the context is not unambiguous.",
+      "faq.2.q": "Why does the connector only allow \"suspend\" and \"activate\", not \"deactivate\"?",
+      "faq.2.a": "\"Deactivate\" in Okta is a permanent logical deletion: the user loses access to all assigned applications and restoring it is not always trivial. The connector deliberately does not expose that action, to avoid an ambiguous instruction (\"block them\", \"remove their access\") ending up executing a hard-to-reverse change. \"Suspend\" is the recommended reversible action for these cases.",
+      "faq.3.q": "Where is the API Token stored?",
+      "faq.3.a": "As a secret in the platform's credential store, tied to your user. The UI never displays it again; it only shows \"set\". To change it, type a new one in the form; to keep it while editing other fields, leave the field empty.",
+      "faq.4.q": "API Token rotation",
+      "faq.4.a": "Recommended every 90 days or per your policy: generate a new token in Okta (Security → API → Tokens → Create Token, signed in as the service user), update it in the connector form, click <em>Test connection</em>, and then revoke the previous token from Okta.",
+      "faq.5.q": "What do I do if the API Token is compromised?",
+      "faq.5.a1": "Revoke the token immediately in Okta: Security → API → Tokens, select the token, and click Revoke.",
+      "faq.5.a2": "Generate a new token with the service user and update it in the connector form.",
+      "faq.5.a3": "Review Okta's System Log (Reports → System Log) filtering by the service user to spot unrecognized activity.",
+      "faq.6.q": "Why use a custom role instead of Super Administrator?",
+      "faq.6.a": "Least-privilege principle: the connector only needs to view users, change their lifecycle (suspend/activate), and view groups. A custom role scoped to those three permissions limits the impact if the token leaks — whoever obtains it cannot touch applications, security policies, billing, or other tenant administrators.",
+    },
+  };
+  /* El portal aplica el idioma del usuario (localStorage ruvic-docs-lang)
+     y actualiza [data-i18n], [data-i18n-placeholder] y [data-i18n-alt]. */
+</script>
+</body>
+</html>
