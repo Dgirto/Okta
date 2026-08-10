@@ -22,7 +22,7 @@ class OktaConfig:
     connect_timeout: int = 15
 
     @classmethod
-    def from_env(cls) -> "OktaConfig":
+    def from_env(cls) -> OktaConfig:
         """Construye la configuración desde las variables RUVIC_OKTA_*.
 
         Raises:

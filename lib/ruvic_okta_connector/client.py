@@ -127,6 +127,13 @@ class OktaClient:
 
         Ejemplo:
             >>> client.set_user_status("00u1a2b3c4", "suspend")
+
+        Nota:
+            "activate" se traduce internamente al endpoint `/lifecycle/
+            unsuspend` de Okta: `/lifecycle/activate` solo aplica a
+            usuarios en estado STAGED (recién creados, nunca activados) y
+            responde 403 si el usuario está SUSPENDED, que es el caso real
+            que esta acción pública cubre (revertir un suspend).
         """
         user_id_or_login = (user_id_or_login or "").strip()
         action = (action or "").strip().lower()
@@ -136,11 +143,10 @@ class OktaClient:
             raise OktaDataError(
                 f"action {action!r} inválida. Valores permitidos: {sorted(_VALID_ACTIONS)}"
             )
-        params = {"sendEmail": "false"} if action == "activate" else None
+        okta_action = "unsuspend" if action == "activate" else action
         self._request(
             "POST",
-            f"/api/v1/users/{user_id_or_login}/lifecycle/{action}",
-            params=params,
+            f"/api/v1/users/{user_id_or_login}/lifecycle/{okta_action}",
         )
         self._logger.info("Usuario %s: acción %s aplicada", user_id_or_login, action)
 
