@@ -22,6 +22,12 @@ from .logging_utils import get_logger
 _VALID_ACTIONS = {"suspend", "activate"}
 
 
+def _require_str(value: Any, field: str) -> str:
+    if not isinstance(value, str):
+        raise OktaDataError(f"{field} debe ser un string, no {type(value).__name__}.")
+    return value
+
+
 class OktaClient:
     """Cliente de gestión de identidades y accesos en Okta.
 
@@ -107,7 +113,7 @@ class OktaClient:
             >>> client.get_user("jperez@empresa.com")
             {'id': '00u1a2b3c4', 'status': 'ACTIVE', 'profile': {...}, ...}
         """
-        user_id_or_login = (user_id_or_login or "").strip()
+        user_id_or_login = _require_str(user_id_or_login, "user_id_or_login").strip()
         if not user_id_or_login:
             raise OktaDataError("user_id_or_login no puede estar vacío.")
         result = self._request("GET", f"/api/v1/users/{user_id_or_login}")
@@ -135,8 +141,8 @@ class OktaClient:
             responde 403 si el usuario está SUSPENDED, que es el caso real
             que esta acción pública cubre (revertir un suspend).
         """
-        user_id_or_login = (user_id_or_login or "").strip()
-        action = (action or "").strip().lower()
+        user_id_or_login = _require_str(user_id_or_login, "user_id_or_login").strip()
+        action = _require_str(action, "action").strip().lower()
         if not user_id_or_login:
             raise OktaDataError("user_id_or_login no puede estar vacío.")
         if action not in _VALID_ACTIONS:
@@ -168,7 +174,7 @@ class OktaClient:
             >>> client.list_groups("jperez@empresa.com")
             [{'id': '00g1a2b3c4', 'profile': {'name': 'Finance', ...}}, ...]
         """
-        user_id_or_login = (user_id_or_login or "").strip()
+        user_id_or_login = _require_str(user_id_or_login, "user_id_or_login").strip()
         if not user_id_or_login:
             raise OktaDataError("user_id_or_login no puede estar vacío.")
         result = self._request("GET", f"/api/v1/users/{user_id_or_login}/groups")
